@@ -13,3 +13,6 @@ android/.idea/
 dist/
 Controller-Share.zip
 *.log
+
+# Local demo video renders & workspace
+demo-video/

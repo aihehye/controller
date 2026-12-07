@@ -1,7 +1,7 @@
 # Controller
 
 Turn your Android phone into a real Windows Xbox 360 controller.  
-**2–5 ms over Wi-Fi · ~1 ms over USB · Under 1 MB · Zero ads.**
+**~3 ms over USB · 4–9 ms over Wi-Fi · Under 1 MB · Zero ads.**
 
 - **Website & 1-click setup guide:** https://aihehye.github.io/controller/
 - **Latest release downloads:** https://github.com/aihehye/controller/releases/latest
@@ -19,13 +19,13 @@ Turn your Android phone into a real Windows Xbox 360 controller.
 ### 3-Step Setup
 
 1. **Install on Android:** Download and tap `ControllerPad.apk` on your phone.
-2. **Run on Windows:** Double-click `Start-Controller-Host.cmd` (or `controller-host.exe`).  
+2. **Open the Laptop Dashboard:** Double-click `Start-Controller-Host.cmd` — a clean local dashboard opens with a QR code.
    If your PC does not have the free Xbox virtual controller driver yet, install it once:
    ```powershell
    winget install --id Nefarius.ViGEmBus -e
    ```
    When Windows Firewall prompts you, click **Allow** on Private networks.
-3. **Tap & Play:** Open **Controller Pad** on your phone. Your PC appears automatically — tap once and play any Steam, Game Pass, emulator, or browser game.
+3. **Tap & Play:** Point your phone camera at the QR code or tap your PC name in **Controller Pad**. Then play any Steam, Game Pass, emulator, or browser game.
 
 ---
 
@@ -33,9 +33,9 @@ Turn your Android phone into a real Windows Xbox 360 controller.
 
 | Method | Typical Latency | Best For | How |
 | --- | --- | --- | --- |
-| **1. Normal Home Wi-Fi** | ~3–6 ms | Easiest | Connect phone and PC to the same Wi-Fi, open both apps, tap your PC name. |
-| **2. Laptop 5 GHz Hotspot** | ~1–3 ms | Best wireless | Turn on **Mobile hotspot (5 GHz)** on Windows and join it from your phone. Skips your home router (1 hop instead of 2) while keeping internet on your laptop. |
-| **3. USB-C Cable** | ~1 ms | Wired feel | Plug your phone into your PC with USB-C and enable **USB tethering** on Android. Zero Wi-Fi jitter. |
+| **Fastest · USB-C Cable** | ~3 ms | Wired feel, zero Wi-Fi jitter | Plug your phone into your PC with USB-C and enable **USB tethering** on Android. |
+| **Faster · Laptop 5 GHz Hotspot** | 4–6 ms | Best wireless, skips router | Turn on **Mobile hotspot (5 GHz)** on Windows and join it from your phone. |
+| **Easiest · Home Wi-Fi** | 4–9 ms | Zero setup, tap & play | Connect your phone and PC to the same Wi-Fi and tap your PC name in Controller Pad. |
 
 ---
 

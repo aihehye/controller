@@ -7,14 +7,17 @@ use crate::protocol::{DISCOVERY_PORT, DISCOVERY_PROBE, INPUT_PORT};
 
 const INTERVAL: Duration = Duration::from_millis(500);
 
-pub fn start() -> io::Result<JoinHandle<()>> {
+pub fn host_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "Controller Host".into())
+}
+
+pub fn start(name: &str) -> io::Result<JoinHandle<()>> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, DISCOVERY_PORT))?;
     socket.set_broadcast(true)?;
 
-    let name = std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "Controller Host".into());
-    let name = serde_json::Value::String(name);
+    let name = serde_json::json!(name);
     let beacon = format!(r#"{{"magic":"PAD0","name":{name},"port":{INPUT_PORT},"v":1}}"#);
 
     thread::Builder::new()

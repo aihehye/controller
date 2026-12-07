@@ -70,7 +70,6 @@ pub fn pong(payload: [u8; 8]) -> [u8; 10] {
     bytes
 }
 
-#[cfg(any(windows, test))]
 pub fn rumble(large: u8, small: u8) -> [u8; 4] {
     [b'R', b'B', large, small]
 }
@@ -93,7 +92,8 @@ impl Session {
             Some(active) if active.ip() != from.ip() || !matches!(packet, Packet::State { .. }) => {
                 return false;
             }
-            None if *packet == Packet::Disconnect => return false,
+            // Reachability probes get a pong, but only controller input claims a slot.
+            None if !matches!(packet, Packet::State { .. }) => return false,
             _ => {}
         }
         self.peer = Some(from);
@@ -138,6 +138,24 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reachability_ping_does_not_claim_the_controller_slot() {
+        let mut session = Session::default();
+        let probe = "192.168.1.2:3000".parse().unwrap();
+        let phone = "192.168.1.3:3001".parse().unwrap();
+        let ping = Packet::Ping([0; 8]);
+        assert!(!session.route(probe, &ping));
+        assert_eq!(session.peer(), None);
+        assert!(session.route(
+            phone,
+            &Packet::State {
+                seq: 0,
+                state: State::default()
+            }
+        ));
+        assert!(session.route(phone, &ping));
+    }
 
     #[test]
     fn state_from_new_port_on_same_ip_takes_over_and_resets_sequence() {

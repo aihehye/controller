@@ -8,6 +8,7 @@ use crate::protocol::State;
 pub struct Feedback {
     pub peer: Option<SocketAddr>,
     pub motors: (u8, u8),
+    pub test_peer: Option<SocketAddr>,
 }
 
 impl Feedback {
@@ -61,10 +62,12 @@ impl Gamepad {
                     let mut feedback = feedback.lock().expect("feedback lock poisoned");
                     if let Some(peer) = feedback.peer {
                         feedback.motors = (event.large_motor, event.small_motor);
-                        let _ = socket.send_to(
-                            &crate::protocol::rumble(event.large_motor, event.small_motor),
-                            peer,
-                        );
+                        if feedback.test_peer != Some(peer) {
+                            let _ = socket.send_to(
+                                &crate::protocol::rumble(event.large_motor, event.small_motor),
+                                peer,
+                            );
+                        }
                     }
                 });
 

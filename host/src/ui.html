@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Controller</title>
+  <style>
+    :root {
+      --bg: #0A0A0C;
+      --card: #131318;
+      --raised: #191A22;
+      --border: #25252F;
+      --text: #F3F4F8;
+      --secondary: #A6AAB9;
+      --muted: #737889;
+      --accent: #22E58A;
+      --mono: 'JetBrains Mono', Consolas, monospace;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 0 24px 40px; }
+    header, main { max-width: 960px; margin: 0 auto; }
+    header {
+      min-height: 82px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    h1, h2, h3, p { margin: 0; }
+    h1, h2 { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.025em; }
+    h1 { display: flex; align-items: center; gap: 10px; }
+    h1 svg { width: 42px; height: 42px; border: 1px solid var(--border); border-radius: 11px; }
+    h3 { font-size: 1rem; line-height: 1.3; }
+    .pill {
+      display: inline-block;
+      width: fit-content;
+      padding: 4px 10px;
+      border-radius: 100px;
+      background: #252631;
+      color: var(--secondary);
+      font: 600 .75rem/1.5 var(--mono);
+    }
+    #connection { background: #2B2216; color: #FFC776; margin: 0; }
+    #connection.connected, .fastest { background: #123127; color: var(--accent); }
+    main { padding-top: 28px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; }
+    .panel, .live { background: var(--card); border: 1px solid var(--border); border-radius: 18px; }
+    .panel { padding: 24px; }
+    .pair { text-align: center; }
+    .pair h2 { text-align: left; }
+    #qr {
+      display: grid;
+      place-items: center;
+      width: min(220px, 100%);
+      aspect-ratio: 1;
+      margin: 28px auto 20px;
+      background: white;
+      border-radius: 14px;
+      color: #25252F;
+      padding: 7px;
+      font-size: .875rem;
+    }
+    #qr svg { display: block; width: var(--qr-size); max-width: 100%; height: auto; }
+    .instructions { color: var(--secondary); max-width: 38ch; margin: 0 auto; }
+    #lan { margin: 20px 0 0; padding-top: 16px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+    .mono { font: .8125rem/1.6 var(--mono); color: var(--secondary); }
+    .speeds { display: grid; gap: 10px; list-style: none; padding: 0; margin: 18px 0 0; }
+    .speeds li { padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+    .speed-title { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+    .speeds p { margin-top: 6px; color: var(--secondary); font-size: .9375rem; }
+    .live { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; margin-top: 20px; padding: 14px 20px; }
+    .metrics, .rumble { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+    .metrics span { white-space: nowrap; }
+    #mode { color: var(--text); }
+    button {
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: var(--accent);
+      color: var(--bg);
+      padding: 9px 14px;
+      min-height: 42px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:disabled { background: var(--raised); border-color: var(--border); color: var(--secondary); cursor: default; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 730px) { .grid { grid-template-columns: 1fr; gap: 16px; } }
+    @media (max-width: 400px) { body { padding-inline: 14px; } .panel, .live { padding-inline: 16px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>
+      <svg viewBox="0 0 108 108" aria-hidden="true">
+        <rect width="108" height="108" rx="24" fill="#0A0A0C"/>
+        <path d="M34,42 L74,42 A12,12 0 0,1 86,54 L86,56 A12,12 0 0,1 74,68 L34,68 A12,12 0 0,1 22,56 L22,54 A12,12 0 0,1 34,42 Z" fill="none" stroke="#F3F4F8" stroke-width="3.5"/>
+        <circle cx="38" cy="55" r="5" fill="#22E58A"/>
+        <circle cx="70" cy="50" r="2.5" fill="#F3F4F8"/>
+        <circle cx="70" cy="60" r="2.5" fill="#F3F4F8"/>
+        <circle cx="65" cy="55" r="2.5" fill="#F3F4F8"/>
+        <circle cx="75" cy="55" r="2.5" fill="#F3F4F8"/>
+      </svg>
+      Controller
+    </h1>
+    <p id="connection" class="pill"><span aria-hidden="true">● </span><span id="connection-text">Waiting for phone</span><span id="connection-latency"></span></p>
+    <span id="connection-announcement" role="status" class="visually-hidden"></span>
+  </header>
+  <main>
+    <div class="grid">
+      <section class="panel pair" aria-labelledby="pair-title">
+        <h2 id="pair-title">Pair Your Phone</h2>
+        <div id="qr">Loading QR code…</div>
+        <p class="instructions">Point your phone camera at this QR code — or open Controller Pad on your phone and tap this PC.</p>
+        <p id="lan" class="mono">LAN: -- · UDP 29870</p>
+      </section>
+      <section class="panel" aria-labelledby="speed-title">
+        <h2 id="speed-title">Pick Your Speed</h2>
+        <ol class="speeds" role="list">
+          <li>
+            <div class="speed-title"><h3>USB-C Cable</h3><span class="pill fastest">FASTEST · ~3 ms</span></div>
+            <p>Plug your phone into this PC and turn on USB Tethering on Android. Zero Wi-Fi jitter.</p>
+          </li>
+          <li>
+            <div class="speed-title"><h3>Laptop 5 GHz Hotspot</h3><span class="pill">FASTER · 4–6 ms</span></div>
+            <p>Turn on Windows Mobile Hotspot (5 GHz) and join it from your phone. Skips your home router.</p>
+          </li>
+          <li>
+            <div class="speed-title"><h3>Same Home Wi-Fi</h3><span class="pill">EASIEST · 4–9 ms</span></div>
+            <p>Connect phone and PC to the same Wi-Fi, open Controller Pad, and tap your PC name.</p>
+          </li>
+        </ol>
+      </section>
+    </div>
+    <section class="live" aria-label="Live status and rumble test">
+      <div class="metrics mono">
+        <span id="mode"></span>
+        <span id="rate">Packet rate: 0 Hz</span>
+        <span id="latency">Latency: --</span>
+      </div>
+      <div class="rumble">
+        <span id="rumble-message" class="mono" role="status"></span>
+        <button id="rumble" type="button" aria-describedby="connection-text" disabled>Test Rumble</button>
+      </div>
+    </section>
+  </main>
+  <script id="qr-encoder">
+    "use strict";
+
+    // QR Model 2, byte mode, level L. Each row is [data words, ECC words per block, blocks].
+    const qrLayouts = [[19, 7, 1], [34, 10, 1], [55, 15, 1], [80, 20, 1], [108, 26, 1], [136, 18, 2]];
+    const qrMasks = [
+      (x, y) => (x + y) % 2 === 0,
+      (_, y) => y % 2 === 0,
+      (x) => x % 3 === 0,
+      (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+      (x, y) => (x * y) % 2 + (x * y) % 3 === 0,
+      (x, y) => ((x * y) % 2 + (x * y) % 3) % 2 === 0,
+      (x, y) => ((x + y) % 2 + (x * y) % 3) % 2 === 0,
+    ];
+
+    function gfMultiply(a, b) {
+      let result = 0;
+      while (b) {
+        if (b & 1) result ^= a;
+        b >>>= 1;
+        a = (a << 1) ^ (a & 0x80 ? 0x11d : 0);
+      }
+      return result;
+    }
+
+    function errorCorrection(data, count) {
+      let polynomial = [1];
+      let root = 1;
+      for (let i = 0; i < count; i++) {
+        const next = [...polynomial, 0];
+        polynomial.forEach((coefficient, j) => { next[j + 1] ^= gfMultiply(coefficient, root); });
+        polynomial = next;
+        root = gfMultiply(root, 2);
+      }
+      const remainder = [...data, ...Array(count).fill(0)];
+      for (let i = 0; i < data.length; i++) {
+        const lead = remainder[i];
+        polynomial.forEach((coefficient, j) => { remainder[i + j] ^= gfMultiply(coefficient, lead); });
+      }
+      return remainder.slice(data.length);
+    }
+
+    function codewords(bytes, dataWords, eccWords, blocks) {
+      const bits = [];
+      function append(number, length) {
+        for (let bit = length - 1; bit >= 0; bit--) bits.push((number >>> bit) & 1);
+      }
+      append(4, 4);
+      append(bytes.length, 8);
+      for (const byte of bytes) append(byte, 8);
+      append(0, 4);
+      const data = [];
+      for (let i = 0; i < bits.length; i += 8) {
+        data.push(bits.slice(i, i + 8).reduce((byte, bit) => (byte << 1) | bit, 0));
+      }
+      while (data.length < dataWords) {
+        data.push(0xec);
+        if (data.length < dataWords) data.push(0x11);
+      }
+      const blockSize = dataWords / blocks;
+      const chunks = Array.from({ length: blocks }, (_, i) => data.slice(i * blockSize, (i + 1) * blockSize));
+      const ecc = chunks.map((chunk) => errorCorrection(chunk, eccWords));
+      const interleave = (rows) => rows[0].flatMap((_, column) => rows.map((row) => row[column]));
+      return [...interleave(chunks), ...interleave(ecc)];
+    }
+
+    function drawFormat(matrix, mask) {
+      const size = matrix.length;
+      const data = (1 << 3) | mask; // Level L format indicator is 01.
+      let remainder = data;
+      for (let i = 0; i < 10; i++) remainder = (remainder << 1) ^ (remainder >>> 9 ? 0x537 : 0);
+      const format = ((data << 10) | remainder) ^ 0x5412;
+      const bit = (i) => (format >>> i) & 1;
+      for (let i = 0; i < 6; i++) matrix[i][8] = bit(i);
+      matrix[7][8] = bit(6);
+      matrix[8][8] = bit(7);
+      matrix[8][7] = bit(8);
+      for (let i = 9; i < 15; i++) matrix[8][14 - i] = bit(i);
+      for (let i = 0; i < 8; i++) matrix[8][size - 1 - i] = bit(i);
+      for (let i = 8; i < 15; i++) matrix[size - 15 + i][8] = bit(i);
+      matrix[size - 8][8] = 1;
+    }
+
+    function functionModules(size) {
+      const matrix = Array.from({ length: size }, () => Array(size).fill(null));
+      for (let i = 0; i < size; i++) matrix[i][6] = matrix[6][i] = 1 - i % 2;
+      for (const [cx, cy] of [[3, 3], [size - 4, 3], [3, size - 4]]) {
+        for (let y = Math.max(0, cy - 4); y <= Math.min(size - 1, cy + 4); y++) {
+          for (let x = Math.max(0, cx - 4); x <= Math.min(size - 1, cx + 4); x++) {
+            const distance = Math.max(Math.abs(x - cx), Math.abs(y - cy));
+            matrix[y][x] = Number(distance !== 2 && distance !== 4);
+          }
+        }
+      }
+      if (size > 21) {
+        // Versions 2–6 have one alignment pattern outside the finder patterns.
+        for (let y = -2; y <= 2; y++) {
+          for (let x = -2; x <= 2; x++) {
+            matrix[size - 7 + y][size - 7 + x] = Number(Math.max(Math.abs(x), Math.abs(y)) !== 1);
+          }
+        }
+      }
+      drawFormat(matrix, 0);
+      return matrix;
+    }
+
+    function maskPenalty(matrix) {
+      const size = matrix.length;
+      let penalty = 0;
+      let dark = 0;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const cell = matrix[y][x];
+          dark += cell;
+          if (x > 0 && y > 0 && cell === matrix[y - 1][x] &&
+              cell === matrix[y][x - 1] && cell === matrix[y - 1][x - 1]) penalty += 3;
+        }
+      }
+      for (const line of [...matrix, ...matrix.map((_, x) => matrix.map((row) => row[x]))]) {
+        const runs = [0];
+        for (let i = 0; i < line.length; i++) {
+          if (line[i] !== (line[i - 1] ?? 0)) runs.push(0);
+          const length = ++runs[runs.length - 1];
+          if (length === 5) penalty += 3;
+          else if (length > 5) penalty++;
+        }
+        if (line[line.length - 1] === 1) runs.push(0);
+        runs[0] += 4;
+        runs[runs.length - 1] += 4;
+        for (let i = 1; i + 5 < runs.length; i += 2) {
+          const [dark1, light1, center, light2, dark2, after] = runs.slice(i, i + 6);
+          const before = runs[i - 1];
+          if (light1 === dark1 && center === 3 * dark1 && light2 === dark1 && dark2 === dark1) {
+            if (before >= 4 * dark1 && after >= dark1) penalty += 40;
+            if (after >= 4 * dark1 && before >= dark1) penalty += 40;
+          }
+        }
+      }
+      return penalty + 10 * (Math.ceil(Math.abs(dark * 20 - size * size * 10) / (size * size)) - 1);
+    }
+
+    function encodeQr(value) {
+      const bytes = new TextEncoder().encode(value);
+      const index = qrLayouts.findIndex(([capacity]) => bytes.length <= capacity - 2);
+      if (index < 0) throw new RangeError("Pairing address exceeds QR capacity");
+      const size = 21 + index * 4;
+      const words = codewords(bytes, ...qrLayouts[index]);
+      const base = functionModules(size);
+      const positions = [];
+      for (let right = size - 1; right > 0; right -= 2) {
+        if (right === 6) right--;
+        const upwards = ((right + 1) & 2) === 0;
+        for (let step = 0; step < size; step++) {
+          const y = upwards ? size - 1 - step : step;
+          for (let x = right; x >= right - 1; x--) {
+            if (base[y][x] === null) positions.push([x, y]);
+          }
+        }
+      }
+      let best;
+      let bestPenalty = Infinity;
+      for (const [mask, applies] of qrMasks.entries()) {
+        const matrix = base.map((row) => row.slice());
+        positions.forEach(([x, y], i) => {
+          const bit = ((words[i >>> 3] ?? 0) >>> (7 - (i & 7))) & 1;
+          matrix[y][x] = bit ^ Number(applies(x, y));
+        });
+        drawFormat(matrix, mask);
+        const penalty = maskPenalty(matrix);
+        if (penalty < bestPenalty) {
+          best = matrix;
+          bestPenalty = penalty;
+        }
+      }
+      return best;
+    }
+  </script>
+  <script>
+    "use strict";
+    const byId = (id) => document.getElementById(id);
+    const qr = byId("qr");
+    const button = byId("rumble");
+    const message = byId("rumble-message");
+    let lastQr;
+    let connection = "Waiting for phone";
+    let connected = false;
+    let testing = false;
+
+    function showCode(status) {
+      if (lastQr === status.qr_url) return;
+      lastQr = status.qr_url;
+      if (!status.ips.length) {
+        qr.textContent = "Connect this PC to a local network to show its QR code.";
+        return;
+      }
+      try {
+        const matrix = encodeQr(status.qr_url);
+        const size = matrix.length + 8; // Four white modules on every side.
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", `Pairing QR code for ${status.name}`);
+        svg.setAttribute("shape-rendering", "crispEdges");
+        svg.style.setProperty("--qr-size", `${Math.floor(206 / size) * size}px`);
+        const path = document.createElementNS(ns, "path");
+        const modules = [];
+        matrix.forEach((row, y) => row.forEach((dark, x) => {
+          if (dark) modules.push(`M${x + 4} ${y + 4}h1v1h-1z`);
+        }));
+        path.setAttribute("d", modules.join(""));
+        path.setAttribute("fill", "#000");
+        svg.append(path);
+        qr.replaceChildren(svg);
+      } catch {
+        qr.textContent = "This PC has too many addresses for a QR code. Tap its name in Controller Pad.";
+      }
+    }
+
+    function updateConnection(label, active, latency = "") {
+      connected = active;
+      byId("connection").classList.toggle("connected", active);
+      if (connection !== label) {
+        connection = label;
+        byId("connection-text").textContent = label;
+        byId("connection-announcement").textContent = label;
+      }
+      byId("connection-latency").textContent = latency ? ` · ${latency}` : "";
+      button.disabled = !connected || testing;
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch("/api/status");
+        if (!response.ok) throw new Error();
+        const status = await response.json();
+        const latency = status.connected && Number.isFinite(status.rtt_ms) ? `${status.rtt_ms.toFixed(1)} ms` : "";
+        updateConnection(status.connected ? "Connected" : "Waiting for phone", status.connected, latency);
+        byId("mode").textContent = status.mode === "Dry run" ? "Dry Run Mode" : "Virtual Xbox 360: Ready";
+        byId("rate").textContent = `Packet rate: ${status.hz} Hz`;
+        byId("latency").textContent = `Latency: ${latency || "--"}`;
+        byId("lan").textContent = `LAN: ${status.ips.join(", ") || "--"} · UDP ${status.port}`;
+        showCode(status);
+      } catch {
+        updateConnection("Host unavailable", false);
+        byId("mode").textContent = "";
+        byId("rate").textContent = "Packet rate: --";
+        byId("latency").textContent = "Latency: --";
+        byId("lan").textContent = "LAN: -- · UDP 29870";
+        qr.textContent = "Start the Controller host to show its QR code.";
+        lastQr = undefined;
+      } finally {
+        setTimeout(refresh, 500);
+      }
+    }
+
+    button.addEventListener("click", async () => {
+      testing = true;
+      button.disabled = true;
+      message.textContent = "";
+      try {
+        const response = await fetch("/api/rumble", { method: "POST" });
+        const result = await response.json();
+        if (result.error === "no active phone") updateConnection("Waiting for phone", false);
+        message.textContent = result.ok ? "Rumble sent" : "Connect your phone and try again.";
+      } catch {
+        message.textContent = "Test rumble could not be sent.";
+      } finally {
+        testing = false;
+        button.disabled = !connected;
+      }
+    });
+    refresh();
+  </script>
+</body>
+</html>

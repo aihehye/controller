@@ -43,6 +43,33 @@ class ControllerClient(
         internal const val PONG_TIMEOUT_MS = 4000L
         internal const val RTT_SMOOTHING_ALPHA = 0.35
         private const val HOST_STALE_MS = 12_000L
+        private const val QR_PROBE_TIMEOUT_MS = 350
+
+        internal fun findReachableHost(link: ConnectionLink): String? {
+            val ping = ByteArray(Protocol.PING_PACKET_SIZE)
+            val pong = ByteArray(Protocol.PING_PACKET_SIZE)
+            for (ip in link.candidates) {
+                if (Thread.currentThread().isInterrupted) return null
+                try {
+                    // A connected UDP socket only accepts replies from this candidate.
+                    DatagramSocket().use { socket ->
+                        socket.soTimeout = QR_PROBE_TIMEOUT_MS
+                        socket.connect(InetAddress.getByName(ip), link.port)
+                        val timestamp = System.nanoTime()
+                        Protocol.packPing(ping, timestamp)
+                        socket.send(DatagramPacket(ping, ping.size))
+                        val reply = DatagramPacket(pong, pong.size)
+                        socket.receive(reply)
+                        if (Protocol.isPongPacket(pong, reply.length) &&
+                            Protocol.unpackPongTimestamp(pong) == timestamp
+                        ) return ip
+                    }
+                } catch (_: java.io.IOException) {
+                    // Try the next address on a different interface.
+                }
+            }
+            return null
+        }
 
         internal fun smoothRtt(previousRttMs: Double, sampleRttMs: Double): Double {
             return if (previousRttMs < 0.0) {
@@ -110,7 +137,13 @@ class ControllerClient(
 
     fun disconnect() {
         val wasRunning = running.getAndSet(false)
-        val sock = activeSocket
+        val sock = synchronized(statusLock) {
+            val previousSocket = activeSocket
+            activeSocket = null
+            senderThread?.let { LockSupport.unpark(it) }
+            senderThread = null
+            previousSocket
+        }
         val ip = targetIp
         val port = targetPort
 
@@ -140,13 +173,7 @@ class ControllerClient(
             }
         }
 
-        val tx = senderThread
-        senderThread = null
-        if (tx != null) {
-            LockSupport.unpark(tx)
-        }
         receiverThread = null
-        activeSocket = null
         releaseWifiLock()
         synchronized(statusLock) {
             smoothedRttMs = -1.0
@@ -217,7 +244,14 @@ class ControllerClient(
             return
         }
 
-        activeSocket = socket
+        val sender = Thread.currentThread()
+        synchronized(statusLock) {
+            if (senderThread !== sender || !running.get()) {
+                socket.close()
+                return
+            }
+            activeSocket = socket
+        }
 
         val rxThread = Thread({
             runReceiverLoop(socket)
@@ -238,7 +272,7 @@ class ControllerClient(
         var lastPingMs = 0L
         var lastStatusCheckMs = 0L
 
-        while (running.get()) {
+        while (senderThread === sender && running.get()) {
             val nowMs = SystemClock.elapsedRealtime()
 
             // Send Ping every 250ms (or immediately when requested)
@@ -277,7 +311,7 @@ class ControllerClient(
             if (nowMs - lastStatusCheckMs >= 250L) {
                 lastStatusCheckMs = nowMs
                 synchronized(statusLock) {
-                    if (running.get()) {
+                    if (senderThread === sender && running.get()) {
                         val isAlive = lastPongElapsedMs > 0L && (nowMs - lastPongElapsedMs) <= PONG_TIMEOUT_MS
                         val nextStatus = if (isAlive) LinkStatus.CONNECTED else LinkStatus.CONNECTING
                         if (nextStatus != currentStatus) {
@@ -302,7 +336,7 @@ class ControllerClient(
 
         val buf = ByteArray(64)
         val packet = DatagramPacket(buf, buf.size)
-        while (running.get() && !socket.isClosed) {
+        while (activeSocket === socket && running.get() && !socket.isClosed) {
             try {
                 socket.receive(packet)
                 val recvNs = System.nanoTime()
@@ -313,7 +347,7 @@ class ControllerClient(
                     val rttMs = rttNs / 1_000_000.0
                     if (rttMs in 0.0..5000.0) {
                         synchronized(statusLock) {
-                            if (running.get()) {
+                            if (activeSocket === socket && running.get()) {
                                 smoothedRttMs = smoothRtt(smoothedRttMs, rttMs)
                                 lastPongElapsedMs = SystemClock.elapsedRealtime()
                                 currentStatus = LinkStatus.CONNECTED
@@ -321,7 +355,7 @@ class ControllerClient(
                             }
                         }
                     }
-                } else if (Protocol.isRumblePacket(buf, len)) {
+                } else if (activeSocket === socket && Protocol.isRumblePacket(buf, len)) {
                     val large = Protocol.unpackRumbleLarge(buf)
                     val small = Protocol.unpackRumbleSmall(buf)
                     onRumble(large, small)

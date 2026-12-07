@@ -1,28 +1,40 @@
 package com.controller.pad.ui
 
 import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.Context
-import android.graphics.Color
+import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import com.controller.pad.net.ConnectionSnapshot
 import com.controller.pad.net.DiscoveredHost
 import com.controller.pad.net.LinkStatus
 import com.controller.pad.net.Protocol
+import kotlin.math.roundToInt
 
 class ConnectionSheet(
     context: Context,
@@ -33,459 +45,317 @@ class ConnectionSheet(
     private val initialStickFeel: StickFeel,
     private val onConnectHost: (ip: String, port: Int, name: String?) -> Unit,
     private val onDisconnect: () -> Unit,
-    private val onRescan: () -> Unit,
     private val onAutoReconnectChanged: (Boolean) -> Unit,
     private val onHapticsChanged: (Boolean) -> Unit,
     private val onShowDpadChanged: (Boolean) -> Unit,
     private val onStickFeelChanged: (StickFeel) -> Unit,
 ) : Dialog(context) {
 
+    private companion object {
+        const val OBSIDIAN = 0xFF0A0A0C.toInt()
+        const val SURFACE = 0xFF131318.toInt()
+        const val BORDER = 0xFF303039.toInt()
+        const val EMERALD = 0xFF22E58A.toInt()
+        const val TEXT = 0xFFF3F4F8.toInt()
+        const val MUTED = 0xFFAAABB6.toInt()
+    }
+
     private lateinit var statusLine: TextView
     private lateinit var hostsContainer: LinearLayout
     private lateinit var ipInput: EditText
-    private lateinit var disconnectBtn: Button
-
-    private val density = context.resources.displayMetrics.density
-    private fun dp(v: Int): Int = (v * density).toInt()
-    private fun dpf(v: Float): Float = v * density
+    private lateinit var disconnectButton: Button
+    private var displayedHosts: List<Triple<String, String, Int>>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
 
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = GradientDrawable().apply {
-                setColor(0xFF121216.toInt())
-                cornerRadius = dpf(16f)
-                setStroke(dp(1), 0xFF282834.toInt())
-            }
+        val root = column().apply {
+            background = rounded(OBSIDIAN, 20f, BORDER)
+            val padding = dp(16f)
+            setPadding(padding, dp(10f), padding, padding)
+            isFocusableInTouchMode = true
         }
-
-        // Top bar
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val titleCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val title = TextView(context).apply {
-            text = "Controller Link"
-            textSize = 17f
-            setTextColor(0xFFF3F4F8.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        statusLine = TextView(context).apply {
-            text = "Not connected"
-            textSize = 12f
-            setTextColor(0xFF7B7F8E.toInt())
-        }
-        titleCol.addView(title)
-        titleCol.addView(statusLine)
-
-        val rescanBtn = makePillButton("Scan", 0xFF1E1F28.toInt(), 0xFFD0D4E0.toInt()) {
-            onRescan()
-        }
-        val closeBtn = makePillButton("Done", 0xFF1E1F28.toInt(), 0xFFD0D4E0.toInt()) {
-            dismiss()
-        }.apply {
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.marginStart = dp(8)
-            layoutParams = lp
-        }
-
-        header.addView(titleCol)
-        header.addView(rescanBtn)
-        header.addView(closeBtn)
+        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        header.addView(heading("Controller Link", 21f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        header.addView(button("Done") { dismiss() })
         root.addView(header)
 
-        // Scrollable body
-        val scroll = ScrollView(context).apply {
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.topMargin = dp(12)
-            layoutParams = lp
+        statusLine = label("Looking for PCs…", 13f, MUTED).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val body = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        root.addView(statusLine)
 
-        // Quick 1-tap USB option
-        val usbBtn = makeActionRow("USB (127.0.0.1)", "ADB reverse / wired tunnel") {
-            onConnectHost("127.0.0.1", Protocol.INPUT_PORT, "USB")
-            dismiss()
-        }
-        body.addView(usbBtn)
-
-        // Discovered LAN hosts section
-        val lanLabel = TextView(context).apply {
-            text = "DISCOVERED PCS (UDP 29871)"
-            textSize = 10.5f
-            letterSpacing = 0.08f
-            setTextColor(0xFF6B6F7E.toInt())
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.topMargin = dp(14)
-            lp.bottomMargin = dp(6)
-            layoutParams = lp
-        }
-        body.addView(lanLabel)
-
-        hostsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val body = column()
+        body.addSpaced(heading("Instant Connect"), top = 12)
+        hostsContainer = column().apply { clipChildren = false }
         body.addView(hostsContainer)
+        body.addSpaced(card(
+            title = "Scan Laptop QR",
+            description = "Run Controller on your PC and point your phone camera at the QR code to connect instantly.",
+        ))
 
-        // Manual IP entry
-        val manualLabel = TextView(context).apply {
-            text = "MANUAL IP"
-            textSize = 10.5f
-            letterSpacing = 0.08f
-            setTextColor(0xFF6B6F7E.toInt())
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.topMargin = dp(14)
-            lp.bottomMargin = dp(6)
-            layoutParams = lp
-        }
-        body.addView(manualLabel)
-
-        val manualRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        ipInput = EditText(context).apply {
-            setText(initialIp)
-            hint = "192.168.1.100"
-            setHintTextColor(0xFF4F5360.toInt())
-            setTextColor(0xFFF3F4F8.toInt())
-            textSize = 14f
-            typeface = Typeface.MONOSPACE
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            setSingleLine(true)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(0xFF0B0B0E.toInt())
-                cornerRadius = dpf(10f)
-                setStroke(dp(1), 0xFF282834.toInt())
-            }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val connectBtn = makePillButton("Connect", 0xFF22E58A.toInt(), 0xFF06160E.toInt()) {
-            connectManual()
-        }.apply {
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.marginStart = dp(8)
-            layoutParams = lp
-        }
-        ipInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO) {
-                connectManual()
-                true
-            } else {
-                false
-            }
-        }
-        manualRow.addView(ipInput)
-        manualRow.addView(connectBtn)
-        body.addView(manualRow)
-
-        // Stick feel 1-tap segmented preset selector
-        body.addView(makeStickFeelRow(initialStickFeel, onStickFeelChanged).apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(14)
+        body.addSpaced(heading("Pick Your Speed"), top = 16)
+        body.addSpaced(card("USB-C Cable", "Plug into PC and turn on USB Tethering.", "FASTEST · ~3 ms").apply {
+            addSpaced(button("Open USB Settings") { openUsbSettings() })
         })
-
-        // Preferences toggles
-        body.addView(makeSwitchRow("Auto-reconnect last host", initialAutoReconnect, onAutoReconnectChanged).apply {
-            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
+        body.addSpaced(card(
+            title = "Laptop 5 GHz Hotspot",
+            description = "Turn on Windows Mobile Hotspot (5 GHz) and join it from Wi-Fi.",
+            rank = "FASTER · 4–6 ms",
+        ).apply {
+            addSpaced(button("Open Wi-Fi") { openSettings(Intent(Settings.ACTION_WIFI_SETTINGS)) })
         })
-        body.addView(makeSwitchRow("Micro-haptics on button press", initialHaptics, onHapticsChanged))
-        body.addView(makeSwitchRow("Show D-pad", initialShowDpad, onShowDpadChanged))
+        body.addSpaced(card(
+            title = "Same Wi-Fi",
+            description = "Keep phone and PC on the same Wi-Fi — your PC shows up above automatically.",
+            rank = "EASIEST · 4–9 ms",
+        ))
 
-        // Disconnect action
-        disconnectBtn = makePillButton("Disconnect", 0xFF2B1418.toInt(), 0xFFFCA5A5.toInt()) {
-            onDisconnect()
-        }.apply {
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.topMargin = dp(14)
-            layoutParams = lp
-        }
-        body.addView(disconnectBtn)
+        body.addSpaced(heading("Controls & Feel"), top = 16)
+        body.addSpaced(column().apply {
+            addView(label("Stick Feel", 13f, MUTED))
+            addView(stickFeelSelector())
+            addView(toggle("Haptics", initialHaptics, onHapticsChanged))
+            addView(toggle("Show D-Pad", initialShowDpad, onShowDpadChanged))
+            addView(toggle("Auto-Reconnect", initialAutoReconnect, onAutoReconnectChanged))
+        })
+        body.addSpaced(manualIpPanel())
 
-        scroll.addView(body)
-        root.addView(scroll)
+        disconnectButton = button("Disconnect", textColor = 0xFFFCA5A5.toInt(), action = onDisconnect)
+        body.addSpaced(disconnectButton)
+        root.addView(ScrollView(context).apply {
+            addView(body)
+        }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            val widthPx = (context.resources.displayMetrics.widthPixels * 0.62f).toInt()
-                .coerceAtLeast(dp(360))
-                .coerceAtMost(dp(520))
-            setLayout(widthPx, WindowManager.LayoutParams.WRAP_CONTENT)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            val width = (context.resources.displayMetrics.widthPixels * 0.9f).roundToInt()
+            setLayout(minOf(width, dp(540f)), WRAP_CONTENT)
         }
+        root.requestFocus()
     }
 
-    private fun connectManual() {
-        val raw = ipInput.text.toString().trim()
-        if (raw.isEmpty()) return
-        val parts = raw.split(":")
-        val ip = parts[0].trim()
-        val port = parts.getOrNull(1)?.toIntOrNull() ?: Protocol.INPUT_PORT
-        if (ip.isNotEmpty()) {
-            onConnectHost(ip, port, null)
-            dismiss()
-        }
-    }
-
-    fun updateStatus(snapshot: ConnectionSnapshot) {
+    fun updateStatus(snapshot: ConnectionSnapshot, message: String? = null) {
         if (!::statusLine.isInitialized) return
-        when (snapshot.status) {
-            LinkStatus.CONNECTED -> {
-                val rtt = snapshot.rttMs?.let { String.format("%.1f ms", it) } ?: "live"
-                statusLine.text = "Connected to ${snapshot.hostName ?: snapshot.hostIp} ($rtt)"
-                statusLine.setTextColor(0xFF22E58A.toInt())
-                disconnectBtn.visibility = View.VISIBLE
-            }
-            LinkStatus.CONNECTING -> {
-                statusLine.text = "Connecting to ${snapshot.hostIp}:${snapshot.hostPort}..."
-                statusLine.setTextColor(0xFFF59E0B.toInt())
-                disconnectBtn.visibility = View.VISIBLE
-            }
-            LinkStatus.DISCONNECTED -> {
-                statusLine.text = "Disconnected"
-                statusLine.setTextColor(0xFF7B7F8E.toInt())
-                disconnectBtn.visibility = View.GONE
-            }
+        val host = snapshot.hostName ?: snapshot.hostIp.orEmpty()
+        val statusText = message ?: when (snapshot.status) {
+            LinkStatus.CONNECTED -> "Connected to $host"
+            LinkStatus.CONNECTING -> "Connecting to $host…"
+            LinkStatus.DISCONNECTED ->
+                if (displayedHosts.isNullOrEmpty()) "Looking for PCs…" else "Choose a PC to connect."
         }
+        if (statusLine.text != statusText) statusLine.text = statusText
+        statusLine.setTextColor(if (snapshot.status == LinkStatus.CONNECTED) EMERALD else MUTED)
+        disconnectButton.visibility = if (snapshot.status == LinkStatus.DISCONNECTED) View.GONE else View.VISIBLE
     }
 
     fun updateHosts(hosts: List<DiscoveredHost>) {
         if (!::hostsContainer.isInitialized) return
+        val options = hosts.map { Triple(it.name, it.ip, it.port) }
+        if (displayedHosts == options) return
+        displayedHosts = options
         hostsContainer.removeAllViews()
-        if (hosts.isEmpty()) {
-            val empty = TextView(context).apply {
-                text = "Scanning LAN... Run the Windows host to auto-appear."
-                textSize = 12f
-                setTextColor(0xFF6B6F7E.toInt())
-                setPadding(dp(4), dp(6), dp(4), dp(6))
+        for ((index, host) in hosts.withIndex()) {
+            hostsContainer.addSpaced(button(
+                title = "Tap to Connect — ${host.name}\n${host.ip}",
+                primary = index == 0,
+            ) {
+                onConnectHost(host.ip, host.port, host.name)
+            })
+        }
+    }
+
+    private fun card(title: String, description: String, rank: String? = null): LinearLayout =
+        column().apply {
+            background = rounded(SURFACE, 12f, BORDER)
+            val padding = dp(12f)
+            setPadding(padding, padding, padding, padding)
+            rank?.let { addView(label(it, 12f, EMERALD)) }
+            addView(heading(title))
+            addSpaced(label(description, 14f, MUTED), top = 2)
+        }
+
+    private fun manualIpPanel(): LinearLayout = column().apply {
+        val fields = column().apply {
+            visibility = View.GONE
+            ipInput = EditText(context).apply {
+                setText(initialIp)
+                hint = "IP address, e.g. 192.168.1.100"
+                setHintTextColor(MUTED)
+                setTextColor(TEXT)
+                textSize = 14f
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                setSingleLine(true)
+                minimumHeight = dp(48f)
+                setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+                background = focusBackground(SURFACE)
+                setOnEditorActionListener { _, action, _ ->
+                    if (action == EditorInfo.IME_ACTION_GO) {
+                        connectManual()
+                        true
+                    } else {
+                        false
+                    }
+                }
             }
-            hostsContainer.addView(empty)
+            addSpaced(ipInput)
+            addSpaced(button("Connect") { connectManual() })
+            addSpaced(button("Connect via ADB tunnel") {
+                onConnectHost("127.0.0.1", Protocol.INPUT_PORT, "USB")
+            })
+        }
+        val manualButton = button("Manual IP  ▾") {}.apply {
+            if (Build.VERSION.SDK_INT >= 30) stateDescription = "Collapsed"
+        }
+        manualButton.setOnClickListener {
+            val expanded = fields.visibility != View.VISIBLE
+            fields.visibility = if (expanded) View.VISIBLE else View.GONE
+            manualButton.text = if (expanded) "Manual IP  ▴" else "Manual IP  ▾"
+            if (Build.VERSION.SDK_INT >= 30) {
+                manualButton.stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
+        }
+        addView(manualButton)
+        addView(fields)
+    }
+
+    private fun connectManual() {
+        val raw = ipInput.text.toString().trim()
+        val host = raw.substringBefore(':').trim()
+        val port = if (':' in raw) raw.substringAfter(':').trim().toIntOrNull() else Protocol.INPUT_PORT
+        if (host.isEmpty() || port == null || port !in 1..65535) {
+            ipInput.error = "Enter an IP address with an optional port."
             return
         }
-        for (host in hosts) {
-            val row = makeActionRow(host.name, "${host.ip}:${host.port}") {
-                onConnectHost(host.ip, host.port, host.name)
-                dismiss()
-            }
-            hostsContainer.addView(row)
-        }
+        onConnectHost(host, port, null)
+        context.getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(ipInput.windowToken, 0)
+        ipInput.clearFocus()
     }
 
-    private fun makeActionRow(title: String, subtitle: String, onClick: () -> Unit): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = GradientDrawable().apply {
-                setColor(0xFF181920.toInt())
-                cornerRadius = dpf(10f)
-                setStroke(dp(1), 0xFF262733.toInt())
-            }
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.bottomMargin = dp(6)
-            layoutParams = lp
-            setOnClickListener { onClick() }
+    private fun stickFeelSelector(): RadioGroup = RadioGroup(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val presetsById = StickFeel.entries.associateBy { View.generateViewId() }
+        for ((viewId, preset) in presetsById) {
+            addView(RadioButton(context).apply {
+                id = viewId
+                text = preset.label
+                setTextColor(TEXT)
+                textSize = 13f
+                buttonTintList = controlTint()
+                minimumHeight = dp(48f)
+            }, RadioGroup.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (preset == initialStickFeel) check(viewId)
         }
+        setOnCheckedChangeListener { _, id -> presetsById[id]?.let(onStickFeelChanged) }
+    }
 
-        val textCol = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        textCol.addView(TextView(context).apply {
+    private fun toggle(title: String, initial: Boolean, action: (Boolean) -> Unit): Switch =
+        Switch(context).apply {
             text = title
             textSize = 14f
-            setTextColor(0xFFF3F4F8.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        })
-        textCol.addView(TextView(context).apply {
-            text = subtitle
-            textSize = 11.5f
-            typeface = Typeface.MONOSPACE
-            setTextColor(0xFF7B7F8E.toInt())
-        })
-
-        val badge = TextView(context).apply {
-            text = "TAP"
-            textSize = 10.5f
-            setTextColor(0xFF22E58A.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-
-        row.addView(textCol)
-        row.addView(badge)
-        return row
-    }
-
-    private fun makePillButton(
-        label: String,
-        bgColor: Int,
-        fgColor: Int,
-        onClick: () -> Unit,
-    ): Button {
-        return Button(context).apply {
-            text = label
-            isAllCaps = false
-            textSize = 12.5f
-            setTextColor(fgColor)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            minHeight = 0
-            minimumHeight = 0
-            minWidth = 0
-            minimumWidth = 0
-            background = GradientDrawable().apply {
-                setColor(bgColor)
-                cornerRadius = dpf(10f)
-            }
-            setOnClickListener { onClick() }
-        }
-    }
-
-    private fun makeStickFeelRow(
-        initial: StickFeel,
-        onSelect: (StickFeel) -> Unit,
-    ): View {
-        val container = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-
-        val label = TextView(context).apply {
-            text = "STICK FEEL"
-            textSize = 10.5f
-            letterSpacing = 0.08f
-            setTextColor(0xFF6B6F7E.toInt())
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-            lp.bottomMargin = dp(6)
-            layoutParams = lp
-        }
-        container.addView(label)
-
-        val track = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            background = GradientDrawable().apply {
-                setColor(0xFF0B0B0E.toInt())
-                cornerRadius = dpf(10f)
-                setStroke(dp(1), 0xFF282834.toInt())
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-
-        var selected = initial
-        val presets = StickFeel.entries
-        val buttons = ArrayList<TextView>(presets.size)
-
-        fun renderSelection() {
-            for (i in presets.indices) {
-                val isSelected = presets[i] == selected
-                val btn = buttons[i]
-                btn.setTextColor(if (isSelected) 0xFF22E58A.toInt() else 0xFF7B7F8E.toInt())
-                btn.background = if (isSelected) {
-                    GradientDrawable().apply {
-                        setColor(0xFF1D2228.toInt())
-                        cornerRadius = dpf(7f)
-                        setStroke(dp(1), 0x5522E58A)
-                    }
-                } else {
-                    null
-                }
-            }
-        }
-
-        for (preset in presets) {
-            val btn = TextView(context).apply {
-                text = preset.label
-                textSize = 12.5f
-                gravity = Gravity.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    if (selected != preset) {
-                        selected = preset
-                        renderSelection()
-                        onSelect(preset)
-                    }
-                }
-            }
-            buttons.add(btn)
-            track.addView(btn)
-        }
-
-        renderSelection()
-        container.addView(track)
-        return container
-    }
-
-    private fun makeSwitchRow(
-        label: String,
-        initial: Boolean,
-        onToggle: (Boolean) -> Unit,
-    ): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(6), dp(2), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        val tv = TextView(context).apply {
-            text = label
-            textSize = 13f
-            setTextColor(0xFFD5D8E2.toInt())
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val sw = Switch(context).apply {
+            setTextColor(TEXT)
+            thumbTintList = controlTint()
+            minimumHeight = dp(48f)
             isChecked = initial
-            setOnCheckedChangeListener { _, checked -> onToggle(checked) }
+            setOnCheckedChangeListener { _, checked -> action(checked) }
         }
-        row.addView(tv)
-        row.addView(sw)
-        return row
+
+    private fun openUsbSettings() {
+        openSettings(
+            Intent("android.settings.TETHER_SETTINGS"),
+            Intent().setClassName("com.android.settings", "com.android.settings.Settings\$TetherSettingsActivity"),
+            Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+            Intent(Settings.ACTION_WIRELESS_SETTINGS),
+        )
     }
+
+    private fun openSettings(vararg shortcuts: Intent) {
+        for (intent in shortcuts.asList() + Intent(Settings.ACTION_SETTINGS)) {
+            try {
+                context.startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Some devices hide this settings screen.
+            } catch (_: SecurityException) {
+                // Some manufacturers restrict access to their settings components.
+            }
+        }
+        Toast.makeText(context, "Couldn't open Settings.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun button(
+        title: String,
+        primary: Boolean = false,
+        textColor: Int = TEXT,
+        action: () -> Unit,
+    ): Button = Button(context).apply {
+        text = title
+        isAllCaps = false
+        textSize = if (primary) 16f else 14f
+        setTextColor(if (primary) OBSIDIAN else textColor)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        minimumHeight = dp(if (primary) 60f else 48f)
+        setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+        backgroundTintList = null
+        val fill = if (primary) EMERALD else SURFACE
+        background = RippleDrawable(
+            ColorStateList.valueOf(if (primary) 0x260A0A0C else 0x2922E58A),
+            focusBackground(fill),
+            null,
+        )
+        if (primary) {
+            elevation = dp(4f).toFloat()
+            if (Build.VERSION.SDK_INT >= 28) {
+                outlineAmbientShadowColor = EMERALD
+                outlineSpotShadowColor = EMERALD
+            }
+        }
+        setOnClickListener { action() }
+    }
+
+    private fun focusBackground(fill: Int): StateListDrawable = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), rounded(fill, 10f, if (fill == EMERALD) TEXT else EMERALD))
+        addState(intArrayOf(), rounded(fill, 10f, if (fill == EMERALD) EMERALD else BORDER))
+    }
+
+    private fun controlTint(): ColorStateList = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+        intArrayOf(EMERALD, MUTED),
+    )
+
+    private fun column(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+    }
+
+    private fun heading(title: String, size: Float = 16f): TextView = label(title, size, TEXT).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+
+    private fun label(copy: String, size: Float, color: Int): TextView = TextView(context).apply {
+        text = copy
+        textSize = size
+        setTextColor(color)
+    }
+
+    private fun LinearLayout.addSpaced(view: View, top: Int = 8) {
+        addView(view, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            topMargin = dp(top.toFloat())
+        })
+    }
+
+    private fun rounded(fill: Int, radius: Float, stroke: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1f), stroke)
+        }
+
+    private fun dp(value: Float): Int =
+        (value * context.resources.displayMetrics.density).roundToInt()
 }

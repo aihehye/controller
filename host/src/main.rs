@@ -1,6 +1,7 @@
 mod discovery;
 mod gamepad;
 mod protocol;
+mod ui;
 
 use std::collections::VecDeque;
 use std::error::Error;
@@ -20,22 +21,26 @@ const STATUS_INTERVAL: Duration = Duration::from_millis(500);
 const STATUS_WINDOW: Duration = Duration::from_secs(1);
 
 fn main() -> ExitCode {
-    let usage = "Usage: controller-host [--dry-run]";
+    let usage = "Usage: controller-host [--dry-run] [--no-ui]";
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let dry_run = match args.as_slice() {
-        [] => false,
-        [arg] if arg == "--dry-run" => true,
+    match args.as_slice() {
         [arg] if arg == "--help" || arg == "-h" => {
             println!("{usage}");
             return ExitCode::SUCCESS;
         }
-        _ => {
+        _ if args
+            .iter()
+            .any(|arg| arg != "--dry-run" && arg != "--no-ui") =>
+        {
             eprintln!("{usage}");
             return ExitCode::FAILURE;
         }
-    };
+        _ => {}
+    }
 
-    match run(dry_run) {
+    let dry_run = args.iter().any(|arg| arg == "--dry-run");
+    let no_ui = args.iter().any(|arg| arg == "--no-ui");
+    match run(dry_run, no_ui) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Controller host: {error}");
@@ -44,7 +49,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(dry_run: bool) -> Result<(), Box<dyn Error>> {
+fn run(dry_run: bool, no_ui: bool) -> Result<(), Box<dyn Error>> {
     #[cfg(windows)]
     let _timer_guard = TimerResolutionGuard::new(1);
     #[cfg(windows)]
@@ -56,7 +61,8 @@ fn run(dry_run: bool) -> Result<(), Box<dyn Error>> {
 
     let feedback = Arc::new(Mutex::new(Feedback::default()));
     let mut pad = Gamepad::open(dry_run, &socket, Arc::clone(&feedback))?;
-    let _discovery = discovery::start()
+    let name = discovery::host_name();
+    let _discovery = discovery::start(&name)
         .map_err(|error| format!("Cannot start discovery on UDP port {DISCOVERY_PORT}: {error}"))?;
 
     let running = Arc::new(AtomicBool::new(true));
@@ -76,6 +82,26 @@ fn run(dry_run: bool) -> Result<(), Box<dyn Error>> {
     println!("{mode} | UDP input {INPUT_PORT}, discovery {DISCOVERY_PORT} | LAN {ips}");
 
     let status = Arc::new(Mutex::new(Status::default()));
+    let ui_thread = if no_ui {
+        None
+    } else {
+        match socket.try_clone().and_then(|socket| {
+            ui::start(
+                name,
+                mode,
+                socket,
+                Arc::clone(&status),
+                Arc::clone(&feedback),
+                Arc::clone(&running),
+            )
+        }) {
+            Ok(thread) => Some(thread),
+            Err(error) => {
+                eprintln!("Could not start local dashboard: {error}");
+                None
+            }
+        }
+    };
     let status_running = Arc::clone(&running);
     let status_feedback = Arc::clone(&feedback);
     let terminal_status = Arc::clone(&status);
@@ -93,6 +119,9 @@ fn run(dry_run: bool) -> Result<(), Box<dyn Error>> {
     running.store(false, Ordering::Relaxed);
     status_thread.thread().unpark();
     let _ = status_thread.join();
+    if let Some(ui_thread) = ui_thread {
+        let _ = ui_thread.join();
+    }
     result.and(neutral)
 }
 

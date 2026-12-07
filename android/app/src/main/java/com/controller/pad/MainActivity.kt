@@ -2,13 +2,16 @@ package com.controller.pad
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Toast
 import com.controller.pad.haptics.HapticsEngine
+import com.controller.pad.net.ConnectionLink
 import com.controller.pad.net.ConnectionSnapshot
 import com.controller.pad.net.ControllerClient
 import com.controller.pad.net.DiscoveredHost
@@ -38,7 +41,6 @@ class MainActivity : Activity() {
     private lateinit var client: ControllerClient
 
     private var activeSheet: ConnectionSheet? = null
-    private var latestHosts: List<DiscoveredHost> = emptyList()
     private var latestStatus = ConnectionSnapshot(
         status = LinkStatus.DISCONNECTED,
         hostName = null,
@@ -50,6 +52,10 @@ class MainActivity : Activity() {
     private var autoReconnect = true
     private var userDisconnected = false
     private var isResumed = false
+    private var showOnboardingOnResume = true
+    private var pendingQr: ConnectionLink? = null
+    private var qrProbe: Thread? = null
+    private var qrMessage: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,18 +83,17 @@ class MainActivity : Activity() {
             context = this,
             gamepadState = gamepadState,
             onRumble = { large, small -> haptics.applyRumble(large, small) },
-            onStatusChanged = { snapshot ->
-                latestStatus = snapshot
+            onStatusChanged = {
                 runOnUiThread {
-                    gamepadView.updateConnection(snapshot)
-                    activeSheet?.updateStatus(snapshot)
+                    if (!isDestroyed) updateConnectionStatus(client.currentSnapshot())
                 }
             },
             onHostsUpdated = { hosts ->
-                latestHosts = hosts
                 runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
                     gamepadView.discoveredHostCount = hosts.size
                     activeSheet?.updateHosts(hosts)
+                    activeSheet?.updateStatus(latestStatus, qrMessage)
                     tryAutoReconnectFromBeacon(hosts)
                 }
             },
@@ -105,6 +110,13 @@ class MainActivity : Activity() {
 
         setContentView(gamepadView)
         enableImmersiveMode()
+        handleConnectionIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleConnectionIntent(intent)
     }
 
     override fun onResume() {
@@ -112,6 +124,15 @@ class MainActivity : Activity() {
         isResumed = true
         enableImmersiveMode()
         client.startDiscovery()
+
+        if (showOnboardingOnResume || pendingQr != null || qrMessage != null) {
+            showOnboardingOnResume = false
+            if (latestStatus.status != LinkStatus.CONNECTED) openConnectionSheet()
+        }
+        if (pendingQr != null) {
+            connectFromQr()
+            return
+        }
 
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val lastIp = prefs.getString(KEY_LAST_IP, null)
@@ -130,6 +151,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         isResumed = false
+        qrProbe?.interrupt()
+        qrProbe = null
         gamepadView.resetInputs()
         haptics.stopAll()
         client.stopDiscovery()
@@ -139,7 +162,7 @@ class MainActivity : Activity() {
     }
 
     private fun tryAutoReconnectFromBeacon(hosts: List<DiscoveredHost>) {
-        if (!isResumed || !autoReconnect || userDisconnected) return
+        if (!isResumed || !autoReconnect || userDisconnected || pendingQr != null) return
         val status = client.currentSnapshot().status
         if (status == LinkStatus.CONNECTED) return
 
@@ -177,7 +200,84 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun handleConnectionIntent(intent: Intent) {
+        val uri = intent.data ?: return
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme != "controller" || uri.host != "connect") return
+
+        clearQrAttempt()
+        pendingQr = ConnectionLink.parse(uri.toString())
+        if (pendingQr == null) {
+            qrMessage = "This QR code couldn't be read."
+        } else {
+            userDisconnected = true
+            if (client.isConnectedOrConnecting()) client.disconnect()
+            qrMessage = "Looking for your PC…"
+        }
+        if (isResumed) {
+            openConnectionSheet()
+            activeSheet?.updateStatus(latestStatus, qrMessage)
+            connectFromQr()
+        }
+    }
+
+    private fun connectFromQr() {
+        val link = pendingQr ?: return
+        if (qrProbe != null || client.isConnectedOrConnecting()) return
+        qrMessage = "Looking for your PC…"
+        activeSheet?.updateStatus(latestStatus, qrMessage)
+        qrProbe = Thread({
+            val worker = Thread.currentThread()
+            val ip = ControllerClient.findReachableHost(link)
+            runOnUiThread {
+                if (qrProbe === worker) {
+                    qrProbe = null
+                    if (ip == null) {
+                        pendingQr = null
+                        qrMessage = "Couldn't reach your PC. Check the connection and scan again."
+                        activeSheet?.updateStatus(latestStatus, qrMessage)
+                    } else {
+                        qrMessage = null
+                        client.connect(ip, link.port, link.name)
+                    }
+                }
+            }
+        }, "PadQrProbe").apply { isDaemon = true }
+        qrProbe?.start()
+    }
+
+    private fun clearQrAttempt() {
+        qrProbe?.interrupt()
+        qrProbe = null
+        pendingQr = null
+        qrMessage = null
+    }
+
+    private fun updateConnectionStatus(snapshot: ConnectionSnapshot) {
+        val newlyConnected = latestStatus.status != LinkStatus.CONNECTED && snapshot.status == LinkStatus.CONNECTED
+        latestStatus = snapshot
+        gamepadView.updateConnection(snapshot)
+        activeSheet?.updateStatus(snapshot, qrMessage)
+        if (newlyConnected && isResumed) {
+            if (pendingQr != null) {
+                snapshot.hostIp?.let { saveHost(it, snapshot.hostPort, snapshot.hostName) }
+                userDisconnected = false
+                clearQrAttempt()
+            }
+            activeSheet?.dismiss()
+            Toast.makeText(this, "Connected to ${snapshot.hostName ?: snapshot.hostIp}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveHost(ip: String, port: Int, name: String?) {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_LAST_IP, ip)
+            .putInt(KEY_LAST_PORT, port)
+            .putString(KEY_LAST_NAME, name ?: ip)
+            .apply()
+    }
+
     override fun onDestroy() {
+        clearQrAttempt()
         super.onDestroy()
         activeSheet?.dismiss()
         activeSheet = null
@@ -206,20 +306,15 @@ class MainActivity : Activity() {
             initialShowDpad = gamepadView.showDpad,
             initialStickFeel = gamepadView.stickFeel,
             onConnectHost = { ip, port, name ->
+                clearQrAttempt()
                 userDisconnected = false
-                prefs.edit()
-                    .putString(KEY_LAST_IP, ip)
-                    .putInt(KEY_LAST_PORT, port)
-                    .putString(KEY_LAST_NAME, name ?: ip)
-                    .apply()
+                saveHost(ip, port, name)
                 client.connect(ip, port, name)
             },
             onDisconnect = {
+                clearQrAttempt()
                 userDisconnected = true
                 client.disconnect()
-            },
-            onRescan = {
-                client.sendProbeNow()
             },
             onAutoReconnectChanged = { enabled ->
                 autoReconnect = enabled
@@ -244,8 +339,8 @@ class MainActivity : Activity() {
         }
         activeSheet = sheet
         sheet.show()
-        sheet.updateStatus(latestStatus)
-        sheet.updateHosts(client.getDiscoveredHosts().ifEmpty { latestHosts })
+        sheet.updateHosts(client.getDiscoveredHosts())
+        sheet.updateStatus(latestStatus, qrMessage)
     }
 
     private fun enableImmersiveMode() {
