@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Controller — Turn your Android phone into a real Xbox controller</title>
+  <meta name="description" content="Ultra-fast Android-to-Windows Xbox 360 game controller. 2–5 ms over Wi-Fi, ~1 ms over USB, under 1 MB, zero ads.">
+  <meta name="theme-color" content="#0A0A0C">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%230A0A0C'/%3E%3Cpath d='M34,42 L74,42 A12,12 0 0,1 86,54 L86,56 A12,12 0 0,1 74,68 L34,68 A12,12 0 0,1 22,56 L22,54 A12,12 0 0,1 34,42 Z' fill='none' stroke='%23F3F4F8' stroke-width='3.5'/%3E%3Ccircle cx='38' cy='55' r='5' fill='%2322E58A'/%3E%3Ccircle cx='70' cy='50' r='2.5' fill='%23F3F4F8'/%3E%3Ccircle cx='70' cy='60' r='2.5' fill='%23F3F4F8'/%3E%3Ccircle cx='65' cy='55' r='2.5' fill='%23F3F4F8'/%3E%3Ccircle cx='75' cy='55' r='2.5' fill='%23F3F4F8'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0A0A0C;
+      --surface: #131318;
+      --surface-raised: #191A22;
+      --surface-pressed: #23242E;
+      --border: #23242E;
+      --border-strong: #373A4A;
+      --text: #F3F4F8;
+      --text-secondary: #A6AAB9;
+      --text-muted: #737889;
+      --accent: #22E58A;
+      --accent-dim: rgba(34, 229, 138, 0.11);
+      --accent-border: rgba(34, 229, 138, 0.34);
+      --btn-a: #22E58A;
+      --btn-b: #EF4444;
+      --btn-x: #3B82F6;
+      --btn-y: #F59E0B;
+      --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.6;
+      background-color: var(--bg);
+      color: var(--text);
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(10, 10, 12, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .nav-github {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .nav-github:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-raised);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 64px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .hero-copy {
+      max-width: 720px;
+    }
+
+    .hero h1 {
+      margin: 0 0 18px;
+      font-family: var(--font-display);
+      font-size: clamp(2.25rem, 5.2vw, 3.65rem);
+      font-weight: 700;
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      color: var(--text);
+    }
+
+    .hero-sub {
+      margin: 0 0 32px;
+      max-width: 58ch;
+      font-size: clamp(1.02rem, 1.8vw, 1.18rem);
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 20px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #06180F;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+      border: 1px solid var(--accent);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.06);
+    }
+
+    .btn-primary:active {
+      transform: translateY(1px);
+    }
+
+    .btn-meta {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(6, 24, 15, 0.14);
+      color: #06180F;
+    }
+
+    .secondary-links {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-raised);
+      color: var(--text);
+    }
+
+    .btn-secondary code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    /* Controller Hardware Mockup */
+    .stage-wrap {
+      margin-top: 48px;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: 100%;
+      max-width: 860px;
+      padding: 12px;
+      border-radius: 34px;
+      background: linear-gradient(180deg, #1A1B23 0%, #101116 100%);
+      border: 1px solid #2A2C38;
+      box-shadow:
+        0 28px 64px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      border-radius: 24px;
+      background: var(--bg);
+      border: 1px solid #1E2029;
+      overflow: hidden;
+    }
+
+    .gamepad-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    .pad-btn {
+      cursor: pointer;
+    }
+
+    .pad-btn .btn-bg {
+      transition: fill 0.08s ease, stroke 0.08s ease;
+    }
+
+    .pad-btn:hover .btn-bg {
+      stroke: #4B4E63;
+    }
+
+    .pad-btn.is-pressed .btn-bg {
+      fill: #23242E;
+      stroke: #5E627A;
+    }
+
+    .pad-abxy.is-pressed .abxy-fill {
+      fill-opacity: 0.24;
+    }
+
+    .stage-caption {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      max-width: 860px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .preview-switcher {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .mode-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .mode-chip:hover {
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .mode-chip[aria-pressed="true"] {
+      border-color: var(--accent-border);
+      background: var(--accent-dim);
+      color: var(--accent);
+    }
+
+    /* Sections */
+    .section {
+      padding: 72px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 36px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-family: var(--font-display);
+      font-size: clamp(1.65rem, 3vw, 2.15rem);
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--text-secondary);
+      font-size: 15.5px;
+    }
+
+    /* 3-Step Install */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .step-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-card h3 {
+      margin: 4px 0 0;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .inline-code {
+      font-family: var(--font-mono);
+      font-size: 0.86em;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border);
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .driver-box {
+      margin-top: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .driver-note {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin: 0 0 8px;
+    }
+
+    .cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 8px 8px 11px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .cmd-row code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: none;
+    }
+
+    .cmd-row code::-webkit-scrollbar {
+      display: none;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-raised);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      border-color: #54586E;
+      background: var(--surface-pressed);
+    }
+
+    .copy-btn.copied {
+      border-color: var(--accent-border);
+      background: var(--accent-dim);
+      color: var(--accent);
+    }
+
+    /* 3 Ways to Connect */
+    .connect-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .connect-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .connect-card.recommended {
+      border-color: var(--accent-border);
+      background: linear-gradient(180deg, rgba(34, 229, 138, 0.05) 0%, var(--surface) 44%);
+    }
+
+    .connect-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .latency-badge {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      padding: 4px 9px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .connect-card.recommended .latency-badge {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-dim);
+    }
+
+    .connect-tag {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .connect-card.recommended .connect-tag {
+      color: var(--accent);
+    }
+
+    .connect-card h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .hop-diagram {
+      padding: 14px 12px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .hop-diagram svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .connect-card p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .connect-list {
+      margin: auto 0 0;
+      padding: 14px 0 0;
+      border-top: 1px solid var(--border);
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    .connect-list li {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .connect-list li::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--border-strong);
+      flex-shrink: 0;
+      transform: translateY(-2px);
+    }
+
+    .connect-card.recommended .connect-list li::before {
+      background: var(--accent);
+    }
+
+    /* Highlights & FAQ */
+    .highlights-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+
+    .highlight-item {
+      padding: 20px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .highlight-item h3 {
+      margin: 0 0 8px;
+      font-family: var(--font-display);
+      font-size: 15.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .highlight-item p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .preset-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .preset-pill {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .preset-pill.active {
+      border-color: var(--accent-border);
+      color: var(--accent);
+      background: var(--accent-dim);
+    }
+
+    .faq-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .faq-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .faq-item summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 18px 20px;
+      font-weight: 600;
+      font-size: 14.5px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .faq-chevron {
+      width: 16px;
+      height: 16px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      transition: transform 0.16s ease, color 0.16s ease;
+    }
+
+    .faq-item[open] .faq-chevron {
+      transform: rotate(180deg);
+      color: var(--accent);
+    }
+
+    .faq-body {
+      padding: 0 20px 18px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    /* Footer */
+    .site-footer {
+      padding: 36px 0 48px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+    }
+
+    .footer-links a:hover {
+      color: var(--text);
+    }
+
+    /* Responsive */
+    @media (max-width: 920px) {
+      .steps-grid,
+      .connect-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .highlights-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .faq-list {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .container {
+        padding: 0 18px;
+      }
+
+      .nav-links .nav-anchor {
+        display: none;
+      }
+
+      .hero {
+        padding: 48px 0 44px;
+      }
+
+      .section {
+        padding: 52px 0;
+      }
+
+      .phone-frame {
+        padding: 8px;
+        border-radius: 22px;
+      }
+
+      .phone-screen {
+        border-radius: 15px;
+      }
+
+      .highlights-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .btn-primary {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+      *, *::before, *::after {
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#" aria-label="Controller home">
+        <svg class="brand-icon" viewBox="0 0 108 108" aria-hidden="true">
+          <rect width="108" height="108" rx="24" fill="#0A0A0C"/>
+          <path d="M34,42 L74,42 A12,12 0 0,1 86,54 L86,56 A12,12 0 0,1 74,68 L34,68 A12,12 0 0,1 22,56 L22,54 A12,12 0 0,1 34,42 Z" fill="none" stroke="#F3F4F8" stroke-width="3.5"/>
+          <circle cx="38" cy="55" r="5" fill="#22E58A"/>
+          <circle cx="70" cy="50" r="2.5" fill="#F3F4F8"/>
+          <circle cx="70" cy="60" r="2.5" fill="#F3F4F8"/>
+          <circle cx="65" cy="55" r="2.5" fill="#F3F4F8"/>
+          <circle cx="75" cy="55" r="2.5" fill="#F3F4F8"/>
+        </svg>
+        <span>Controller</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a class="nav-anchor" href="#install">Install</a>
+        <a class="nav-anchor" href="#connect">3 Ways to Connect</a>
+        <a class="nav-anchor" href="#details">Details &amp; FAQ</a>
+        <a class="nav-github" href="https://github.com/aihehye/controller" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-copy">
+          <h1>Turn your Android phone into a real Xbox controller.</h1>
+          <p class="hero-sub">2–5 ms over Wi-Fi. ~1 ms over USB. Under 1 MB. Zero ads, zero fake plastic — just a matte-dark touchpad that Windows sees as a real Xbox 360 gamepad.</p>
+
+          <div class="cta-row">
+            <a class="btn-primary" href="https://github.com/aihehye/controller/releases/latest/download/Controller-Share.zip">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download Bundle</span>
+              <span class="btn-meta">0.98 MB</span>
+            </a>
+          </div>
+
+          <div class="secondary-links" aria-label="Individual downloads and source code">
+            <a class="btn-secondary" href="https://github.com/aihehye/controller/releases/latest/download/ControllerPad.apk">
+              <span>Android APK</span>
+              <code>ControllerPad.apk</code>
+            </a>
+            <a class="btn-secondary" href="https://github.com/aihehye/controller/releases/latest/download/controller-host.exe">
+              <span>Windows Host</span>
+              <code>controller-host.exe</code>
+            </a>
+            <a class="btn-secondary" href="https://github.com/aihehye/controller" target="_blank" rel="noopener noreferrer">
+              <span>GitHub Repo</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Live Interactive Matte-Dark Controller Mockup (mirrors GamepadView.kt) -->
+        <div class="stage-wrap">
+          <div class="phone-frame" role="region" aria-label="Interactive matte-dark Android controller layout preview">
+            <div class="phone-screen">
+              <svg class="gamepad-svg" viewBox="0 0 780 360" xmlns="http://www.w3.org/2000/svg">
+                <!-- Background -->
+                <rect width="780" height="360" fill="#0A0A0C"/>
+
+                <!-- Top-left triggers: LT & LB -->
+                <g class="pad-btn" data-btn="LT" role="button" tabindex="0" aria-label="Left trigger">
+                  <rect class="btn-bg" x="24" y="18" width="84" height="42" rx="11" fill="#131318" stroke="#25252F" stroke-width="1.4"/>
+                  <text x="66" y="44" text-anchor="middle" fill="#A6AAB9" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="600">LT</text>
+                </g>
+                <g class="pad-btn" data-btn="LB" role="button" tabindex="0" aria-label="Left bumper">
+                  <rect class="btn-bg" x="118" y="18" width="84" height="42" rx="11" fill="#131318" stroke="#25252F" stroke-width="1.4"/>
+                  <text x="160" y="44" text-anchor="middle" fill="#A6AAB9" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="600">LB</text>
+                </g>
+
+                <!-- Top-center: BACK, Live Status Pill, START, GUIDE -->
+                <g class="pad-btn" data-btn="BACK" role="button" tabindex="0" aria-label="Back button">
+                  <rect class="btn-bg" x="252" y="21" width="52" height="28" rx="14" fill="#131318" stroke="#25252F" stroke-width="1.2"/>
+                  <text x="278" y="39" text-anchor="middle" fill="#7B7F8E" font-family="Inter, sans-serif" font-size="10" font-weight="600">BACK</text>
+                </g>
+
+                <g id="status-pill">
+                  <rect x="314" y="18" width="152" height="34" rx="17" fill="#131318" stroke="#25252F" stroke-width="1.3"/>
+                  <circle cx="332" cy="35" r="4.5" fill="#22E58A"/>
+                  <text id="pill-latency" x="345" y="39.5" fill="#F3F4F8" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600">3.2 ms</text>
+                  <text id="pill-link" x="454" y="39" text-anchor="end" fill="#7B7F8E" font-family="Inter, sans-serif" font-size="10.5" font-weight="500">WI-FI</text>
+                </g>
+
+                <g class="pad-btn" data-btn="START" role="button" tabindex="0" aria-label="Start button">
+                  <rect class="btn-bg" x="476" y="21" width="52" height="28" rx="14" fill="#131318" stroke="#25252F" stroke-width="1.2"/>
+                  <text x="502" y="39" text-anchor="middle" fill="#7B7F8E" font-family="Inter, sans-serif" font-size="10" font-weight="600">START</text>
+                </g>
+
+                <g class="pad-btn" data-btn="GUIDE" role="button" tabindex="0" aria-label="Guide button">
+                  <rect class="btn-bg" x="368" y="60" width="44" height="24" rx="12" fill="#131318" stroke="#25252F" stroke-width="1.2"/>
+                  <circle cx="390" cy="72" r="5" fill="none" stroke="#7B7F8E" stroke-width="1.4"/>
+                  <line x1="387" y1="69" x2="393" y2="75" stroke="#7B7F8E" stroke-width="1.3"/>
+                  <line x1="393" y1="69" x2="387" y2="75" stroke="#7B7F8E" stroke-width="1.3"/>
+                </g>
+
+                <!-- Top-right triggers: RB & RT -->
+                <g class="pad-btn" data-btn="RB" role="button" tabindex="0" aria-label="Right bumper">
+                  <rect class="btn-bg" x="578" y="18" width="84" height="42" rx="11" fill="#131318" stroke="#25252F" stroke-width="1.4"/>
+                  <text x="620" y="44" text-anchor="middle" fill="#A6AAB9" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="600">RB</text>
+                </g>
+                <g class="pad-btn" data-btn="RT" role="button" tabindex="0" aria-label="Right trigger">
+                  <rect class="btn-bg" x="672" y="18" width="84" height="42" rx="11" fill="#131318" stroke="#25252F" stroke-width="1.4"/>
+                  <text x="714" y="44" text-anchor="middle" fill="#A6AAB9" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="600">RT</text>
+                </g>
+
+                <!-- Left Floating Stick -->
+                <g id="left-stick">
+                  <circle cx="122" cy="196" r="62" fill="#131318" fill-opacity="0.6" stroke="#25252F" stroke-width="1.4" stroke-dasharray="4 4"/>
+                  <circle cx="122" cy="196" r="40" fill="none" stroke="#1E1F28" stroke-width="1"/>
+                  <circle cx="132" cy="186" r="25" fill="#1B1C24" stroke="#4B4E63" stroke-width="1.8"/>
+                  <circle cx="132" cy="186" r="8" fill="#22E58A" fill-opacity="0.22" stroke="#22E58A" stroke-width="1.5"/>
+                  <text x="122" y="276" text-anchor="middle" fill="#5E6375" font-family="JetBrains Mono, monospace" font-size="10">L STICK · FLOATING</text>
+                </g>
+
+                <!-- D-Pad Cross (lower-inner-left) -->
+                <g class="pad-btn" data-btn="DPAD" role="button" tabindex="0" aria-label="D-Pad">
+                  <path class="btn-bg" d="M239 216 h24 a6 6 0 0 1 6 6 v24 h24 a6 6 0 0 1 6 6 v24 a6 6 0 0 1 -6 6 h-24 v24 a6 6 0 0 1 -6 6 h-24 a6 6 0 0 1 -6 -6 v-24 h-24 a6 6 0 0 1 -6 -6 v-24 a6 6 0 0 1 6 -6 h24 v-24 a6 6 0 0 1 6 -6 z" fill="#131318" stroke="#25252F" stroke-width="1.4"/>
+                  <circle cx="251" cy="264" r="7" fill="#0A0A0C" stroke="#25252F" stroke-width="1"/>
+                  <polygon points="251,226 246,234 256,234" fill="#5C6070"/>
+                  <polygon points="251,302 246,294 256,294" fill="#5C6070"/>
+                  <polygon points="213,264 221,259 221,269" fill="#5C6070"/>
+                  <polygon points="289,264 281,259 281,269" fill="#5C6070"/>
+                </g>
+
+                <!-- Bottom-center L3 / R3 -->
+                <g class="pad-btn" data-btn="L3" role="button" tabindex="0" aria-label="L3 button">
+                  <rect class="btn-bg" x="312" y="314" width="42" height="26" rx="13" fill="#131318" stroke="#25252F" stroke-width="1.2"/>
+                  <text x="333" y="331" text-anchor="middle" fill="#7B7F8E" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">L3</text>
+                </g>
+                <g class="pad-btn" data-btn="R3" role="button" tabindex="0" aria-label="R3 button">
+                  <rect class="btn-bg" x="426" y="314" width="42" height="26" rx="13" fill="#131318" stroke="#25252F" stroke-width="1.2"/>
+                  <text x="447" y="331" text-anchor="middle" fill="#7B7F8E" font-family="JetBrains Mono, monospace" font-size="11" font-weight="500">R3</text>
+                </g>
+
+                <!-- Right Floating Stick (lower-inner-right) -->
+                <g id="right-stick">
+                  <circle cx="530" cy="264" r="56" fill="#131318" fill-opacity="0.6" stroke="#25252F" stroke-width="1.4" stroke-dasharray="4 4"/>
+                  <circle cx="530" cy="264" r="35" fill="none" stroke="#1E1F28" stroke-width="1"/>
+                  <circle cx="530" cy="264" r="23" fill="#1B1C24" stroke="#373A4A" stroke-width="1.6"/>
+                  <circle cx="530" cy="264" r="5" fill="#7B7F8E"/>
+                </g>
+
+                <!-- Right ABXY Diamond -->
+                <g id="abxy-diamond">
+                  <!-- Y (top) -->
+                  <g class="pad-btn pad-abxy" data-btn="Y" role="button" tabindex="0" aria-label="Y button">
+                    <circle class="btn-bg abxy-fill" cx="662" cy="134" r="25" fill="#F59E0B" fill-opacity="0.08" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.6"/>
+                    <text x="662" y="140" text-anchor="middle" fill="#F59E0B" font-family="Space Grotesk, sans-serif" font-size="17" font-weight="700">Y</text>
+                  </g>
+                  <!-- X (left) -->
+                  <g class="pad-btn pad-abxy" data-btn="X" role="button" tabindex="0" aria-label="X button">
+                    <circle class="btn-bg abxy-fill" cx="610" cy="186" r="25" fill="#3B82F6" fill-opacity="0.08" stroke="#3B82F6" stroke-opacity="0.58" stroke-width="1.6"/>
+                    <text x="610" y="192" text-anchor="middle" fill="#3B82F6" font-family="Space Grotesk, sans-serif" font-size="17" font-weight="700">X</text>
+                  </g>
+                  <!-- B (right) -->
+                  <g class="pad-btn pad-abxy" data-btn="B" role="button" tabindex="0" aria-label="B button">
+                    <circle class="btn-bg abxy-fill" cx="714" cy="186" r="25" fill="#EF4444" fill-opacity="0.08" stroke="#EF4444" stroke-opacity="0.58" stroke-width="1.6"/>
+                    <text x="714" y="192" text-anchor="middle" fill="#EF4444" font-family="Space Grotesk, sans-serif" font-size="17" font-weight="700">B</text>
+                  </g>
+                  <!-- A (bottom) -->
+                  <g class="pad-btn pad-abxy" data-btn="A" role="button" tabindex="0" aria-label="A button">
+                    <circle class="btn-bg abxy-fill" cx="662" cy="238" r="25" fill="#22E58A" fill-opacity="0.14" stroke="#22E58A" stroke-opacity="0.82" stroke-width="1.8"/>
+                    <text x="662" y="244" text-anchor="middle" fill="#22E58A" font-family="Space Grotesk, sans-serif" font-size="17" font-weight="700">A</text>
+                  </g>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="stage-caption">
+            <span id="pad-feedback">Tap any button on the preview pad · Full 16-byte UDP Xbox 360 layout</span>
+            <div class="preview-switcher" role="group" aria-label="Preview connection latency">
+              <button type="button" class="mode-chip" data-latency="3.2 ms" data-link="WI-FI" aria-pressed="true">Home Wi-Fi · 3.2 ms</button>
+              <button type="button" class="mode-chip" data-latency="1.8 ms" data-link="5 GHZ" aria-pressed="false">Laptop Hotspot · 1.8 ms</button>
+              <button type="button" class="mode-chip" data-latency="0.9 ms" data-link="USB-C" aria-pressed="false">USB-C · 0.9 ms</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-Step Install -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Up and playing in 60 seconds</h2>
+          <p>No accounts, no pairing codes, no bloated launcher. Just one tiny Android app and one tiny Windows executable.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">1</span>
+            <h3>Install on Android</h3>
+            <p>Download and tap <code class="inline-code">ControllerPad.apk</code> on your phone (Android 8.0 or newer). If Android asks, allow installing from your browser or files app.</p>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">2</span>
+            <h3>Run on Windows</h3>
+            <p>Unzip the bundle and double-click <code class="inline-code">Start-Controller-Host.cmd</code> (or <code class="inline-code">controller-host.exe</code>). Click <strong>Allow</strong> when Windows Firewall pops up.</p>
+            <div class="driver-box">
+              <p class="driver-note">Need the free Xbox virtual controller driver? Paste once in PowerShell:</p>
+              <div class="cmd-row">
+                <code id="winget-cmd">winget install --id Nefarius.ViGEmBus -e</code>
+                <button type="button" class="copy-btn" id="copy-winget" aria-label="Copy ViGEmBus install command">Copy</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="step-card">
+            <span class="step-num">3</span>
+            <h3>Tap &amp; Play</h3>
+            <p>Open <strong>Controller Pad</strong> on your phone. Your PC pops up automatically — tap once and jump straight into any Steam, Game Pass, emulator, or browser game.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 Ways to Connect (The Star Section) -->
+    <section id="connect" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>3 ways to connect</h2>
+          <p>The exact same app works across all three. Pick whatever is easiest right now, or switch to hotspot or USB-C whenever you want tighter response.</p>
+        </div>
+
+        <div class="connect-grid">
+          <!-- Method 1 -->
+          <article class="connect-card">
+            <div class="connect-top">
+              <span class="latency-badge">~3–6 ms</span>
+              <span class="connect-tag">Easiest</span>
+            </div>
+            <h3>1. Normal Home Wi-Fi</h3>
+            <div class="hop-diagram" aria-hidden="true">
+              <svg viewBox="0 0 280 54" xmlns="http://www.w3.org/2000/svg">
+                <rect x="4" y="12" width="66" height="30" rx="7" fill="#131318" stroke="#2A2C38"/>
+                <text x="37" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">Phone</text>
+                <line x1="70" y1="27" x2="106" y2="27" stroke="#373A4A" stroke-width="1.5" stroke-dasharray="3 3"/>
+                <rect x="106" y="12" width="68" height="30" rx="7" fill="#131318" stroke="#2A2C38"/>
+                <text x="140" y="31" text-anchor="middle" fill="#A6AAB9" font-family="Inter, sans-serif" font-size="11" font-weight="500">Router</text>
+                <line x1="174" y1="27" x2="210" y2="27" stroke="#373A4A" stroke-width="1.5" stroke-dasharray="3 3"/>
+                <rect x="210" y="12" width="66" height="30" rx="7" fill="#131318" stroke="#2A2C38"/>
+                <text x="243" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">PC</text>
+              </svg>
+            </div>
+            <p>Connect your phone and laptop to the same Wi-Fi, open both apps, and tap your PC name. Zero settings to touch.</p>
+            <ul class="connect-list">
+              <li>Works out of the box with auto-discovery</li>
+              <li>Great for couch play, RPGs, and indie games</li>
+            </ul>
+          </article>
+
+          <!-- Method 2 -->
+          <article class="connect-card recommended">
+            <div class="connect-top">
+              <span class="latency-badge">~1–3 ms</span>
+              <span class="connect-tag">Best Wireless</span>
+            </div>
+            <h3>2. Laptop 5 GHz Hotspot</h3>
+            <div class="hop-diagram" aria-hidden="true">
+              <svg viewBox="0 0 280 54" xmlns="http://www.w3.org/2000/svg">
+                <rect x="14" y="12" width="72" height="30" rx="7" fill="#131318" stroke="#22E58A" stroke-opacity="0.5"/>
+                <text x="50" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">Phone</text>
+                <line x1="86" y1="27" x2="194" y2="27" stroke="#22E58A" stroke-width="1.6" stroke-dasharray="4 3"/>
+                <rect x="111" y="17" width="58" height="20" rx="10" fill="#0E2219" stroke="#22E58A" stroke-opacity="0.45"/>
+                <text x="140" y="30.5" text-anchor="middle" fill="#22E58A" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">1 HOP</text>
+                <rect x="194" y="12" width="72" height="30" rx="7" fill="#131318" stroke="#22E58A" stroke-opacity="0.5"/>
+                <text x="230" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">Laptop</text>
+              </svg>
+            </div>
+            <p>Turn on <strong>Mobile hotspot (5 GHz)</strong> on your Windows laptop and connect your phone to it. Skips your home router completely while keeping internet on your laptop.</p>
+            <ul class="connect-list">
+              <li>1 wireless hop instead of 2 — cuts Wi-Fi spikes</li>
+              <li>Your laptop stays online on Wi-Fi or Ethernet</li>
+            </ul>
+          </article>
+
+          <!-- Method 3 -->
+          <article class="connect-card">
+            <div class="connect-top">
+              <span class="latency-badge">~1 ms</span>
+              <span class="connect-tag">Pro Wired Feel</span>
+            </div>
+            <h3>3. USB-C Cable</h3>
+            <div class="hop-diagram" aria-hidden="true">
+              <svg viewBox="0 0 280 54" xmlns="http://www.w3.org/2000/svg">
+                <rect x="14" y="12" width="72" height="30" rx="7" fill="#131318" stroke="#373A4A"/>
+                <text x="50" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">Phone</text>
+                <line x1="86" y1="27" x2="194" y2="27" stroke="#F3F4F8" stroke-width="2.2"/>
+                <rect x="112" y="17" width="56" height="20" rx="10" fill="#131318" stroke="#373A4A"/>
+                <text x="140" y="30.5" text-anchor="middle" fill="#F3F4F8" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">USB-C</text>
+                <rect x="194" y="12" width="72" height="30" rx="7" fill="#131318" stroke="#373A4A"/>
+                <text x="230" y="31" text-anchor="middle" fill="#F3F4F8" font-family="Inter, sans-serif" font-size="11" font-weight="500">PC</text>
+              </svg>
+            </div>
+            <p>Plug your phone into your laptop with a USB-C cable and toggle <strong>USB tethering</strong> on your phone. Zero Wi-Fi jitter, wired-controller speed.</p>
+            <ul class="connect-list">
+              <li>Rock-steady ~1 ms response for fast action games</li>
+              <li>Charges your phone while you play</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Highlights & Honest FAQ -->
+    <section id="details" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Small, honest, built to feel right</h2>
+          <p>Every detail is tuned for low latency and real thumb control — nothing extra bolted on.</p>
+        </div>
+
+        <div class="highlights-grid">
+          <div class="highlight-item">
+            <h3>Stick Feel presets</h3>
+            <p>Pick the thumbstick response curve that fits your game right inside the app.</p>
+            <div class="preset-pills" aria-label="Stick feel presets">
+              <span class="preset-pill">Precision</span>
+              <span class="preset-pill active">Smooth</span>
+              <span class="preset-pill">Linear</span>
+            </div>
+          </div>
+
+          <div class="highlight-item">
+            <h3>PC-to-phone rumble</h3>
+            <p>Games send real dual-motor Xbox vibration straight back to your phone's haptic motor.</p>
+          </div>
+
+          <div class="highlight-item">
+            <h3>Auto-reconnect</h3>
+            <p>Remembers your PC and drops right back into your session after switching apps or waking your screen.</p>
+          </div>
+
+          <div class="highlight-item">
+            <h3>Native Xbox 360 input</h3>
+            <p>Appears to Windows as a standard XInput controller — no per-game key mapping needed.</p>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>
+              <span>Windows Firewall popped up — what should I click?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-body">
+              Click <strong>Allow</strong> (especially on Private networks). That lets the host listen on local UDP ports <code class="inline-code">29870</code> and <code class="inline-code">29871</code> so your phone can discover your PC automatically.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>Why do I need ViGEmBus on Windows?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-body">
+              ViGEmBus is the free, open-source virtual Xbox controller driver for Windows. Installing it once lets Steam, Game Pass, emulators, and browser games see your phone as an authentic Xbox 360 gamepad.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>Windows SmartScreen showed a warning — is that normal?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-body">
+              Yes. <code class="inline-code">controller-host.exe</code> is a tiny open-source Rust executable without a paid code-signing certificate. Click <strong>More info → Run anyway</strong>, or build it yourself straight from the <a href="https://github.com/aihehye/controller" style="color: var(--text); text-decoration: underline;">GitHub repo</a>.
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>
+              <span>My PC didn't pop up automatically — what now?</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="faq-body">
+              Make sure both devices are on the same network (or hotspot / USB tethering) and Firewall is allowed. You can also type the IPv4 address shown in the Windows host window directly into the phone app.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <svg class="brand-icon" style="width: 26px; height: 26px; border-radius: 7px;" viewBox="0 0 108 108" aria-hidden="true">
+          <rect width="108" height="108" rx="24" fill="#0A0A0C"/>
+          <path d="M34,42 L74,42 A12,12 0 0,1 86,54 L86,56 A12,12 0 0,1 74,68 L34,68 A12,12 0 0,1 22,56 L22,54 A12,12 0 0,1 34,42 Z" fill="none" stroke="#F3F4F8" stroke-width="3.5"/>
+          <circle cx="38" cy="55" r="5" fill="#22E58A"/>
+          <circle cx="70" cy="50" r="2.5" fill="#F3F4F8"/>
+          <circle cx="70" cy="60" r="2.5" fill="#F3F4F8"/>
+          <circle cx="65" cy="55" r="2.5" fill="#F3F4F8"/>
+          <circle cx="75" cy="55" r="2.5" fill="#F3F4F8"/>
+        </svg>
+        <span>Controller · Android to Windows Xbox 360</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/aihehye/controller/releases/latest">Latest Release</a>
+        <a href="https://github.com/aihehye/controller/blob/main/PROTOCOL.md" target="_blank" rel="noopener noreferrer">Wire Protocol</a>
+        <a href="https://github.com/aihehye/controller" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // 1-click Copy for ViGEmBus winget command
+    (function () {
+      var copyBtn = document.getElementById('copy-winget');
+      var cmdEl = document.getElementById('winget-cmd');
+      if (copyBtn && cmdEl) {
+        var timer = null;
+        copyBtn.addEventListener('click', function () {
+          var text = cmdEl.textContent.trim();
+          var markCopied = function () {
+            copyBtn.textContent = 'Copied';
+            copyBtn.classList.add('copied');
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+              copyBtn.textContent = 'Copy';
+              copyBtn.classList.remove('copied');
+            }, 1800);
+          };
+
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(markCopied).catch(fallbackCopy);
+          } else {
+            fallbackCopy();
+          }
+
+          function fallbackCopy() {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+              document.execCommand('copy');
+              markCopied();
+            } finally {
+              document.body.removeChild(ta);
+            }
+          }
+        });
+      }
+
+      // Preview pad tactile button feedback + latency mode chips
+      var feedback = document.getElementById('pad-feedback');
+      var pillLatency = document.getElementById('pill-latency');
+      var pillLink = document.getElementById('pill-link');
+      var padButtons = document.querySelectorAll('.pad-btn');
+
+      padButtons.forEach(function (el) {
+        var label = el.getAttribute('data-btn');
+        var press = function () {
+          el.classList.add('is-pressed');
+          if (feedback) {
+            feedback.textContent = 'Input frame sent: ' + label + ' · 16-byte UDP state packet';
+          }
+        };
+        var release = function () {
+          el.classList.remove('is-pressed');
+        };
+        el.addEventListener('pointerdown', press);
+        el.addEventListener('pointerup', release);
+        el.addEventListener('pointerleave', release);
+        el.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            press();
+            setTimeout(release, 180);
+          }
+        });
+      });
+
+      var chips = document.querySelectorAll('.mode-chip');
+      chips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          chips.forEach(function (c) { c.setAttribute('aria-pressed', 'false'); });
+          chip.setAttribute('aria-pressed', 'true');
+          if (pillLatency) pillLatency.textContent = chip.getAttribute('data-latency');
+          if (pillLink) pillLink.textContent = chip.getAttribute('data-link');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
